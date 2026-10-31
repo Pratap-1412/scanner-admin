@@ -2,7 +2,7 @@ import { Download, RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { LoadError, RowList, SearchBox } from '@/components/admin-ui';
 import { useStoreWorkspace } from '@/components/store-context';
-import { Button } from '@/components/ui/button';
+import { Button, Spinner } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/field';
 import { Segmented } from '@/components/ui/segmented';
@@ -227,7 +227,13 @@ export default function OrdersTab() {
           {list.error && !list.data ? (
             <LoadError onRetry={list.reload} />
           ) : !list.data ? (
-            <Skeleton className="h-72 w-full rounded-[var(--radius-card)]" />
+            <div className="space-y-3">
+              <div className="flex items-center gap-2 text-sm font-medium text-ink-2">
+                <Spinner className="text-brand" />
+                <span>Loading orders...</span>
+              </div>
+              <Skeleton className="h-72 w-full rounded-[var(--radius-card)]" />
+            </div>
           ) : list.data.orders.length === 0 ? (
             page > 1 ? (
               <EmptyState title="No older orders">

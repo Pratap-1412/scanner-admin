@@ -1,7 +1,7 @@
 import { Download, Phone, RefreshCw, UserPlus } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useStoreWorkspace } from '@/components/store-context';
-import { Button } from '@/components/ui/button';
+import { Button, Spinner } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Checkbox, Field, Input, Textarea } from '@/components/ui/field';
 import { FormAlert } from '@/components/ui/form-alert';
@@ -247,7 +247,11 @@ export function OrderDetailDialog({ orderId, onClose, onChanged }: { orderId: st
             )}
           </div>
         ) : !o ? (
-          <div className="space-y-3">
+          <div className="space-y-4 py-2">
+            <div className="flex items-center gap-2.5 text-sm font-semibold text-ink-2">
+              <Spinner className="text-brand" />
+              <span>Loading order details...</span>
+            </div>
             <Skeleton className="h-8 w-48" />
             <Skeleton className="h-48 w-full" />
             <Skeleton className="h-24 w-full" />
