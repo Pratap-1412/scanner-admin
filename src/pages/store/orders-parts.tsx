@@ -1,4 +1,4 @@
-import { Phone, RefreshCw, UserPlus } from 'lucide-react';
+import { Download, Phone, RefreshCw, UserPlus } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useStoreWorkspace } from '@/components/store-context';
 import { Button } from '@/components/ui/button';
@@ -27,6 +27,7 @@ export type OrderRow = {
   contextType: string;
   contextLabel: string;
   fulfilmentType: FulfilmentType;
+  pickupTime?: string;
   itemCount: number;
   items: { name: string; variantName: string; quantity: number }[];
   grandTotal: number;
@@ -66,11 +67,12 @@ export type Order = {
   currency: string;
   pricesIncludeTax: boolean;
   promoCode: string | null;
-  customerDetails: { name: string; phone: string; email: string };
+  customerDetails: { name: string; phone: string; whatsapp?: string; email: string };
   customerId: string | null;
   customerNote: string;
   fulfilmentType: FulfilmentType;
   deliveryAddress: string;
+  pickupTime?: string;
   scheduledFor: string | null;
   paymentMethod: 'pay_at_store' | 'cash_on_delivery';
   paymentStatus: 'unpaid' | 'paid';
@@ -267,10 +269,24 @@ export function OrderDetailDialog({ orderId, onClose, onChanged }: { orderId: st
                     Wanted for <span className="num">{t.dateTime(o.scheduledFor)}</span>
                   </p>
                 )}
+                {o.pickupTime && (
+                  <p className="mt-1 text-[15px] font-medium text-ink">
+                    Pickup timing: <span className="font-semibold">{o.pickupTime}</span>
+                  </p>
+                )}
               </div>
-              <Button variant="secondary" size="sm" onClick={detail.reload} icon={<RefreshCw size={15} strokeWidth={1.75} aria-hidden />}>
-                Refresh
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <a
+                  href={`/api/v1/stores/${storeId}/orders/${orderId}/receipt.pdf`}
+                  download={`receipt-${o.publicReference}.pdf`}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-[var(--radius-btn)] border border-line-strong bg-surface px-3 text-sm font-semibold hover:bg-paper"
+                >
+                  <Download size={15} strokeWidth={1.75} aria-hidden /> Receipt PDF
+                </a>
+                <Button variant="secondary" size="sm" onClick={detail.reload} icon={<RefreshCw size={15} strokeWidth={1.75} aria-hidden />}>
+                  Refresh
+                </Button>
+              </div>
             </div>
 
             {manage && next.length > 0 && (
@@ -411,6 +427,19 @@ export function OrderDetailDialog({ orderId, onClose, onChanged }: { orderId: st
                         <a href={`tel:${o.customerDetails.phone}`} className="num inline-flex items-center gap-1.5 underline underline-offset-4">
                           <Phone size={15} strokeWidth={1.75} aria-hidden /> {o.customerDetails.phone}
                         </a>
+                      )}
+                      {o.customerDetails.whatsapp && (
+                        <p className="text-sm text-ink-2">
+                          WhatsApp:{' '}
+                          <a
+                            href={`https://wa.me/${o.customerDetails.whatsapp.replace(/\D/g, '')}?text=${encodeURIComponent(`Hi ${o.customerDetails.name || 'there'}, regarding your order #${o.publicReference}...`)}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="num font-semibold text-accent underline underline-offset-4"
+                          >
+                            {o.customerDetails.whatsapp}
+                          </a>
+                        </p>
                       )}
                       {o.customerDetails.email && <p className="text-ink-2 [overflow-wrap:anywhere]">{o.customerDetails.email}</p>}
                     </div>

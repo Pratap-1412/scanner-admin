@@ -1,4 +1,4 @@
-import { RefreshCw } from 'lucide-react';
+import { Download, RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { LoadError, RowList, SearchBox } from '@/components/admin-ui';
 import { useStoreWorkspace } from '@/components/store-context';
@@ -156,9 +156,23 @@ export default function OrdersTab() {
       </section>
 
       <section aria-labelledby="orders-list-h" className="mt-8">
-        <h2 id="orders-list-h" className="text-lg font-semibold">
-          Orders
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 id="orders-list-h" className="text-lg font-semibold">
+            Orders
+          </h2>
+          <a
+            href={`/api/v1/stores/${storeId}/orders/export.csv${qs({
+              view: view !== 'all' ? view : undefined,
+              from: from && !rangeInvalid ? zonedStart(from, store.timezone) : undefined,
+              to: to && !rangeInvalid ? zonedStart(nextDay(to), store.timezone) : undefined,
+            })}`}
+            download={`orders-${store.slug || storeId}.csv`}
+            className="inline-flex h-9 items-center gap-1.5 rounded-[var(--radius-btn)] border border-line-strong bg-surface px-3 text-sm font-semibold hover:bg-paper"
+          >
+            <Download size={15} strokeWidth={1.75} aria-hidden />
+            Download Excel
+          </a>
+        </div>
         <div className="mt-3 flex flex-col gap-3">
           <div>
             <Segmented<View>

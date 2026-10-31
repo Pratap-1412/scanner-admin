@@ -93,7 +93,7 @@ function CustomerList({ onOpen }: { onOpen: (id: string) => void }) {
         {manage && (
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" onClick={exportCsv} loading={exporting} icon={<Download size={17} strokeWidth={1.75} aria-hidden />}>
-              Export CSV
+              Export Excel
             </Button>
             <Button variant="secondary" onClick={() => setFromOrder(true)} icon={<ReceiptText size={17} strokeWidth={1.75} aria-hidden />}>
               From an order
