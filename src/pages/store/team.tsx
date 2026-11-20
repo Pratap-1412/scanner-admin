@@ -34,6 +34,9 @@ const PERMISSION_LABELS: Record<string, string> = {
   'customers.manage': 'Edit customers',
   'reviews.manage': 'Moderate reviews',
   'reports.view': 'See reports',
+  'inventory.manage': 'Manage inventory',
+  'billing.manage': 'Make bills and take payments',
+  'billing.reports': 'See accounts and GST reports',
 };
 
 const ROLE_TONE = { owner: 'brand', manager: 'success', staff: 'neutral' } as const;
