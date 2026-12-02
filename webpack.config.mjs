@@ -11,7 +11,7 @@ try {
   /* no .env: defaults below */
 }
 
-const APP_NAME = process.env.APP_NAME || 'Scanaar';
+const APP_NAME = process.env.APP_NAME || 'BazaarDekho';
 const API_URL = process.env.API_URL || 'http://localhost:4000';
 const WEB_URL = process.env.WEB_URL || 'http://localhost:3000';
 const PORT = Number(process.env.PORT || 3001);

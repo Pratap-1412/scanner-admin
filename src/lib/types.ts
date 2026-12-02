@@ -13,6 +13,7 @@ export type AdminPermission =
   | 'stores.view'
   | 'stores.create'
   | 'stores.owner'
+  | 'notifications.send'
   | `store:${StorePermission}`;
 
 /** What someone can do inside a store (api/src/modules/stores/permissions.ts). */
@@ -29,6 +30,11 @@ export type StorePermission =
   | 'promos.manage'
   | 'reviews.manage'
   | 'reports.view'
+  | 'inventory.view'
+  | 'inventory.manage'
+  | 'billing.manage'
+  | 'billing.reports'
+  | 'bookings.manage'
   | 'members.manage'
   | 'audit.view';
 

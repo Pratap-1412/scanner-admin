@@ -10,6 +10,7 @@ import { PriceInput } from '@/components/ui/price-input';
 import { useToast } from '@/components/ui/toast';
 import { formatDate, useResource, type AdminUser } from '@/lib/admin';
 import { api } from '@/lib/api';
+import { BUSINESS_TYPES } from '@/lib/business-types';
 import { useRouter } from '@/lib/router';
 import { useSubmit } from '@/lib/use-submit';
 
@@ -352,9 +353,9 @@ function Details({ store, editable }: { store: Settings; editable: boolean }) {
           <Field label="Business type" error={e.businessType}>
             {(f) => (
               <Select id={f.id} value={v.businessType} onChange={set('businessType')} aria-invalid={f.invalid}>
-                {['kirana', 'restaurant', 'cafe', 'bakery', 'clothing', 'salon', 'services', 'other'].map((t) => (
+                {BUSINESS_TYPES.map(([t, label]) => (
                   <option key={t} value={t}>
-                    {t[0]!.toUpperCase() + t.slice(1)}
+                    {label}
                   </option>
                 ))}
               </Select>

@@ -1,4 +1,4 @@
-import { ArrowLeft, ClipboardCheck, KeyRound, LayoutList, LogOut, ShieldCheck, Store, UsersRound } from 'lucide-react';
+import { ArrowLeft, Bell, ClipboardCheck, KeyRound, LayoutList, LogOut, ShieldCheck, Store, UsersRound } from 'lucide-react';
 import { createContext, useContext, useEffect, type ReactNode } from 'react';
 import { Wordmark } from '@/components/ui/brand';
 import { buttonClass } from '@/components/ui/button';
@@ -96,6 +96,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
     can('tickets.manage') && { href: '/tickets', label: 'Password resets', short: 'Resets', icon: KeyRound, badge: counts?.openTickets },
     can('users.view') && { href: '/users', label: 'Accounts', icon: UsersRound },
     can('stores.view') && { href: '/stores', label: 'Stores', icon: Store },
+    can('notifications.send') && { href: '/notifications', label: 'Notifications', short: 'Notify', icon: Bell },
     can('roles.view') && { href: '/roles', label: 'Roles', icon: ShieldCheck },
   ].filter((n) => n !== false);
   const isActive = (href: string, exact?: boolean) => (exact ? pathname === href : pathname.startsWith(href));
@@ -103,7 +104,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
   return (
     <AdminContext.Provider value={{ me: me.data.user, role: access.data!.role, can, summary: counts, refreshSummary: summary.reload }}>
       <div className="flex flex-1 flex-col md:flex-row">
-        <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col border-r border-line bg-paper-deep px-3 py-4 md:flex">
+        <aside className="sticky top-0 hidden h-dvh print:hidden! w-64 shrink-0 flex-col border-r border-line bg-paper-deep px-3 py-4 md:flex">
           <div className="flex items-center gap-2 px-2">
             <Wordmark href="/" />
             <span className="rounded-full border border-ink/20 px-2 py-0.5 text-[12px] font-bold uppercase tracking-wide text-ink-2">Admin</span>
@@ -154,7 +155,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
         </aside>
 
         {/* Phones: a top bar and a scrolling row of sections. */}
-        <header className="sticky top-0 z-30 border-b border-line bg-paper md:hidden">
+        <header className="sticky top-0 z-30 border-b border-line bg-paper md:hidden print:hidden!">
           <div className="flex items-center justify-between gap-3 px-4 py-2.5">
             <div className="flex items-center gap-2">
               <Wordmark href="/" />

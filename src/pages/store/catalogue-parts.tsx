@@ -11,10 +11,12 @@ import {
   ImagePlus,
   Pencil,
   Plus,
+  ScanLine,
   Trash2,
   X,
 } from 'lucide-react';
-import { useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { ScanButton, ScannerDialog } from '@/components/scanner';
 import { useStoreWorkspace } from '@/components/store-context';
 import { Button, Spinner } from '@/components/ui/button';
 import { ConfirmDialog, Dialog } from '@/components/ui/dialog';
@@ -45,7 +47,7 @@ export type ImageRef = {
 export type Dietary = 'veg' | 'non_veg' | 'egg' | 'vegan';
 export type Badge = 'bestseller' | 'new' | 'chef_special' | 'recommended' | 'limited' | 'seasonal';
 export type Allergen = 'gluten' | 'dairy' | 'nuts' | 'peanuts' | 'egg' | 'soy' | 'fish' | 'shellfish' | 'sesame' | 'mustard';
-export type Option = { _id?: string; name: string; price: number; isAvailable?: boolean; dietary?: Dietary | null };
+export type Option = { _id?: string; name: string; price: number; isAvailable?: boolean; dietary?: Dietary | null; barcode?: string };
 export type Attribute = { label: string; value: string };
 
 export type Item = {
@@ -56,6 +58,13 @@ export type Item = {
   description: string;
   images: ImageRef[];
   sku: string;
+  /** '' when the item has none. Unique in the store. */
+  barcode: string;
+  /** Printed maximum retail price, in paise. */
+  mrp: number | null;
+  /** null uses the store's default rate. */
+  gstRate: number | null;
+  hsnCode: string;
   unitLabel: string;
   basePrice: number;
   salePrice: number | null;
@@ -115,7 +124,7 @@ const ALLERGEN_LABEL: Record<Allergen, string> = {
   mustard: 'Mustard',
 };
 const SPICE_LABEL = ['Not spicy', 'Mild', 'Medium', 'Hot'];
-const FOOD_BUSINESSES = ['restaurant', 'cafe', 'bakery', 'kirana'];
+const FOOD_BUSINESSES = ['restaurant', 'cafe', 'bakery', 'kirana', 'sweets', 'meat', 'dairy', 'fruits_veg'];
 
 /* ---------- Small helpers ---------- */
 
@@ -164,6 +173,16 @@ export function DietaryMark({ value, size = 14 }: { value: Dietary; size?: numbe
     </svg>
   );
 }
+
+/** Barcode scanners type the code and press Enter; that mustn't submit the whole form. */
+export function stopEnter(e: KeyboardEvent<HTMLInputElement>) {
+  if (e.key === 'Enter') e.preventDefault();
+}
+
+/** Accepted by the API: 3 to 60 letters, digits and - _ . / */
+export const BARCODE_PATTERN = /^[A-Za-z0-9\-_./]{3,60}$/;
+
+const GST_RATES = [0, 3, 5, 12, 18, 28];
 
 const iconBtn = 'inline-flex size-10 shrink-0 items-center justify-center rounded-md text-ink-2 hover:bg-paper hover:text-ink disabled:opacity-30';
 
@@ -269,7 +288,7 @@ export function ImageUploader({
 
 /* ---------- Item editor ---------- */
 
-type Draft = {
+export type Draft = {
   name: string;
   kind: 'product' | 'service';
   basePrice: number | null;
@@ -287,6 +306,10 @@ type Draft = {
   visibility: 'visible' | 'hidden';
   sortOrder: number;
   sku: string;
+  barcode: string;
+  mrp: number | null;
+  gstRate: number | null;
+  hsnCode: string;
   dietary: Dietary | null;
   spiceLevel: number | null;
   badges: Badge[];
@@ -298,7 +321,7 @@ type Draft = {
   attributes: Attribute[];
 };
 
-const fromItem = (i: Item | null, categoryId = ''): Draft => ({
+const fromItem = (i: Item | null, categoryId = '', prefill: Partial<Draft> = {}): Draft => ({
   name: i?.name ?? '',
   kind: i?.kind ?? 'product',
   basePrice: i?.basePrice ?? null,
@@ -316,6 +339,10 @@ const fromItem = (i: Item | null, categoryId = ''): Draft => ({
   visibility: i?.visibility ?? 'visible',
   sortOrder: i?.sortOrder ?? 0,
   sku: i?.sku ?? '',
+  barcode: i?.barcode ?? '',
+  mrp: i?.mrp ?? null,
+  gstRate: i?.gstRate ?? null,
+  hsnCode: i?.hsnCode ?? '',
   dietary: i?.dietary ?? null,
   spiceLevel: i?.spiceLevel ?? null,
   badges: i?.badges ?? [],
@@ -325,7 +352,68 @@ const fromItem = (i: Item | null, categoryId = ''): Draft => ({
   prepTimeMinutes: i?.prepTimeMinutes ?? null,
   serves: i?.serves ?? null,
   attributes: i?.attributes ?? [],
+  ...(i ? {} : prefill),
 });
+
+/** What a scan found out about a pack this store doesn't have yet (GET /stores/:id/scan). */
+export type ProductSuggestion = {
+  barcode: string;
+  name: string;
+  brand: string;
+  category: string;
+  unitLabel: string;
+  mrp: number | null;
+  hsnCode: string;
+  gstRate: number | null;
+  imageUrl: string;
+  source: string;
+  shops: number;
+};
+
+/** Starting values for a new item, e.g. from a scanned pack. */
+export type ItemPrefill = { draft: Partial<Draft>; suggestion?: ProductSuggestion | null; note?: string };
+
+/** "Tata Salt", not "Salt", when the brand isn't already in the name. */
+export function suggestionName(s: Pick<ProductSuggestion, 'name' | 'brand'>) {
+  const name = s.name.trim();
+  const brand = s.brand.trim();
+  if (!brand || name.toLowerCase().includes(brand.toLowerCase())) return name.slice(0, 100);
+  return `${brand} ${name}`.slice(0, 100);
+}
+
+const SOURCE_LABEL: Record<string, string> = {
+  shops: 'other shops',
+  openfoodfacts: 'Open Food Facts',
+  openbeautyfacts: 'Open Beauty Facts',
+  openproductsfacts: 'Open Products Facts',
+  openlibrary: 'Open Library',
+};
+
+/** Shown on an add form filled in from a scan: where the details came from, and the pack photo as a preview only. */
+function SuggestionNote({ s }: { s: ProductSuggestion }) {
+  const source = SOURCE_LABEL[s.source] ?? s.source;
+  return (
+    <div className="mb-5 flex gap-3 rounded-[var(--radius-card)] border border-line-strong bg-paper-deep p-3">
+      {s.imageUrl ? (
+        <img
+          src={s.imageUrl}
+          onError={(e) => (e.currentTarget.style.display = 'none')}
+          alt=""
+          referrerPolicy="no-referrer"
+          className="size-16 shrink-0 rounded-[var(--radius-photo)] bg-surface object-contain"
+        />
+      ) : null}
+      <div className="min-w-0 text-[15px]">
+        <p className="font-semibold">Filled in from the barcode</p>
+        <p className="text-ink-2">
+          Details from {source}
+          {s.shops > 0 ? `, used by ${s.shops} shop${s.shops === 1 ? '' : 's'}` : ''}. Check the name and price before saving.
+          {s.imageUrl ? ' The photo is only a preview; add your own under Photos.' : ''}
+        </p>
+      </div>
+    </div>
+  );
+}
 
 /** Field errors the editor shows next to a field; anything else is listed under the form. */
 const SHOWN_FIELDS = [
@@ -336,6 +424,10 @@ const SHOWN_FIELDS = [
   'description',
   'unitLabel',
   'sku',
+  'barcode',
+  'mrp',
+  'gstRate',
+  'hsnCode',
   'tags',
   'stockQuantity',
   'prepTimeMinutes',
@@ -365,6 +457,9 @@ function OptionsEditor({
   addLabel,
   max,
   withMarks,
+  withBarcode,
+  onScan,
+  errorAt,
 }: {
   value: Option[];
   onChange: (v: Option[]) => void;
@@ -372,6 +467,10 @@ function OptionsEditor({
   addLabel: string;
   max: number;
   withMarks?: boolean;
+  /** Pack sizes: each can carry its own barcode. */
+  withBarcode?: boolean;
+  onScan?: (index: number) => void;
+  errorAt?: (index: number) => string | undefined;
 }) {
   const set = (i: number, patch: Partial<Option>) => onChange(value.map((o, j) => (j === i ? { ...o, ...patch } : o)));
   return (
@@ -408,6 +507,32 @@ function OptionsEditor({
               ))}
             </Select>
           )}
+          {withBarcode && (
+            <div className="flex min-w-0 basis-56 items-center gap-1.5">
+              <Input
+                aria-label={`Barcode of ${o.name || `${nameLabel.toLowerCase()} ${i + 1}`}`}
+                placeholder="Barcode"
+                value={o.barcode ?? ''}
+                onChange={(e) => set(i, { barcode: e.target.value.trim() })}
+                onKeyDown={stopEnter}
+                maxLength={60}
+                spellCheck={false}
+                autoComplete="off"
+                aria-invalid={Boolean(errorAt?.(i))}
+                className="num min-w-0 flex-1"
+              />
+              {onScan && (
+                <button
+                  type="button"
+                  onClick={() => onScan(i)}
+                  className="inline-flex size-11 shrink-0 items-center justify-center rounded-md border border-line-strong text-ink-2 hover:bg-paper hover:text-ink"
+                  aria-label={`Scan the barcode of ${o.name || `${nameLabel.toLowerCase()} ${i + 1}`}`}
+                >
+                  <ScanLine size={18} strokeWidth={1.75} aria-hidden />
+                </button>
+              )}
+            </div>
+          )}
           <Checkbox
             label="Available"
             checked={o.isAvailable !== false}
@@ -422,13 +547,18 @@ function OptionsEditor({
           >
             <X size={18} aria-hidden />
           </button>
+          {errorAt?.(i) && (
+            <p className="w-full text-sm font-medium text-danger" role="alert">
+              {errorAt(i)}
+            </p>
+          )}
         </div>
       ))}
       {value.length < max && (
         <Button
           variant="secondary"
           size="sm"
-          onClick={() => onChange([...value, { name: '', price: 0, isAvailable: true }])}
+          onClick={() => onChange([...value, { name: '', price: 0, isAvailable: true, ...(withBarcode ? { barcode: '' } : {}) }])}
           icon={<Plus size={16} strokeWidth={1.75} aria-hidden />}
         >
           {addLabel}
@@ -501,10 +631,13 @@ export function ItemEditor({
   onSaved,
   onDuplicated,
   onDeleted,
+  prefill,
 }: {
   item: Item | null;
   categories: Category[];
   defaultCategoryId?: string;
+  /** For a new item: values to start from, e.g. a scanned pack. */
+  prefill?: ItemPrefill | null;
   onClose: () => void;
   onSaved: (item: Item, created: boolean) => void;
   onDuplicated: (copy: Item) => void;
@@ -513,8 +646,11 @@ export function ItemEditor({
   const { storeId, store, preset, can } = useStoreWorkspace();
   const toast = useToast();
   const canEdit = can('catalogue.edit');
-  const [d, setD] = useState<Draft>(() => fromItem(item, defaultCategoryId));
+  const [d, setD] = useState<Draft>(() => fromItem(item, defaultCategoryId, prefill?.draft));
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // Which code field the camera is filling: the item's own barcode, or an option's (by index).
+  const [scanFor, setScanFor] = useState<'item' | number | null>(null);
+  const [scanError, setScanError] = useState('');
   const save = useSubmit();
   const dup = useSubmit();
   const remove = useSubmit();
@@ -523,7 +659,22 @@ export function ItemEditor({
   const isFood = marksOn || FOOD_BUSINESSES.includes(store.businessType);
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((x) => ({ ...x, [k]: v }));
   const fe = save.fieldErrors;
-  const otherErrors = Object.entries(fe).filter(([k]) => !SHOWN_FIELDS.includes(k));
+  const otherErrors = Object.entries(fe).filter(([k]) => !SHOWN_FIELDS.includes(k) && !/^variants\[\d+\]\.barcode$/.test(k));
+  // A clash on an option's barcode comes back as `barcode` too; show it with the options then.
+  const variantClash = fe.barcode && !d.barcode && d.variants.some((v) => v.barcode) ? fe.barcode : undefined;
+
+  function onScanned(code: string) {
+    if (!BARCODE_PATTERN.test(code)) {
+      setScanError('That isn’t a product barcode. Codes can only have 3 to 60 letters, digits and - _ . /');
+      return false;
+    }
+    const target = scanFor;
+    if (target === 'item') set('barcode', code);
+    else if (typeof target === 'number') setD((x) => ({ ...x, variants: x.variants.map((v, j) => (j === target ? { ...v, barcode: code } : v)) }));
+    setScanFor(null);
+    setScanError('');
+    return true;
+  }
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -533,13 +684,26 @@ export function ItemEditor({
     if ([...d.variants, ...d.addOns].some((o) => o.name.trim() && !Number.isFinite(o.price))) {
       return save.setFormError('One of the option prices isn’t a number. Enter it like 20 or 49.50.');
     }
+    const codes = [d.barcode, ...d.variants.filter((v) => v.name.trim()).map((v) => v.barcode ?? '')].map((c) => c.trim()).filter(Boolean);
+    if (codes.some((c) => !BARCODE_PATTERN.test(c))) {
+      return save.setFormError('A barcode can only have 3 to 60 letters, digits and - _ . /');
+    }
+    if (new Set(codes).size < codes.length) return save.setFormError('The same barcode is used twice. Each pack needs its own.');
     const body = {
       ...d,
       name: d.name.trim(),
       categoryId: d.categoryId || null,
+      barcode: d.barcode.trim(),
+      hsnCode: d.hsnCode.trim(),
       variants: d.variants
         .filter((v) => v.name.trim())
-        .map(({ _id, name, price, isAvailable }) => ({ ...(_id ? { _id } : {}), name: name.trim(), price, isAvailable: isAvailable !== false })),
+        .map(({ _id, name, price, isAvailable, barcode }) => ({
+          ...(_id ? { _id } : {}),
+          name: name.trim(),
+          price,
+          isAvailable: isAvailable !== false,
+          barcode: barcode?.trim() ?? '',
+        })),
       addOns: d.addOns
         .filter((v) => v.name.trim())
         .map(({ _id, name, price, isAvailable, dietary }) => ({
@@ -633,6 +797,12 @@ export function ItemEditor({
             <FormAlert tone="info">Your admin role can view this {label} but not change it.</FormAlert>
           </div>
         )}
+        {!item && prefill?.suggestion && <SuggestionNote s={prefill.suggestion} />}
+        {!item && prefill?.note && (
+          <div className="mb-5">
+            <FormAlert tone="info">{prefill.note}</FormAlert>
+          </div>
+        )}
         <form id="item-editor" onSubmit={onSubmit} noValidate>
           <fieldset disabled={!canEdit} className="min-w-0">
             <div className="space-y-5 pb-6">
@@ -702,6 +872,86 @@ export function ItemEditor({
               />
             </div>
 
+            <Section
+              title="Barcode, MRP and GST"
+              hint="Scan the pack to bill it in one go. MRP, GST rate and HSN code go on bills."
+              defaultOpen={Boolean(d.barcode || d.mrp != null || d.gstRate != null || d.hsnCode || fe.barcode || fe.mrp || fe.gstRate || fe.hsnCode)}
+            >
+              <div className="space-y-5">
+                <Field
+                  label="Barcode"
+                  optional
+                  hint="Scan it, type the number under the bars, or use a USB scanner in this box."
+                  error={d.barcode || !variantClash ? fe.barcode : undefined}
+                >
+                  {(f) => (
+                    <div className="flex gap-2">
+                      <Input
+                        id={f.id}
+                        value={d.barcode}
+                        onChange={(e) => set('barcode', e.target.value.trim())}
+                        onKeyDown={stopEnter}
+                        maxLength={60}
+                        spellCheck={false}
+                        autoComplete="off"
+                        inputMode="text"
+                        aria-invalid={f.invalid}
+                        aria-describedby={f.describedBy}
+                        className="num min-w-0 flex-1"
+                      />
+                      {canEdit && <ScanButton onClick={() => setScanFor('item')} />}
+                    </div>
+                  )}
+                </Field>
+                <div className="grid gap-5 sm:grid-cols-3">
+                  <Field label="MRP" optional hint="Printed on the pack." error={fe.mrp}>
+                    {(f) => (
+                      <PriceInput
+                        id={f.id}
+                        value={d.mrp}
+                        onValueChange={(v) => set('mrp', v)}
+                        aria-invalid={f.invalid}
+                        aria-describedby={f.describedBy}
+                      />
+                    )}
+                  </Field>
+                  <Field label="GST rate" error={fe.gstRate}>
+                    {(f) => (
+                      <Select
+                        id={f.id}
+                        value={d.gstRate == null ? '' : String(d.gstRate)}
+                        onChange={(e) => set('gstRate', e.target.value === '' ? null : Number(e.target.value))}
+                        aria-invalid={f.invalid}
+                      >
+                        <option value="">Store’s default</option>
+                        {[...new Set([...GST_RATES, ...(d.gstRate != null ? [d.gstRate] : [])])]
+                          .sort((a, b) => a - b)
+                          .map((r) => (
+                            <option key={r} value={r}>
+                              {r}%
+                            </option>
+                          ))}
+                      </Select>
+                    )}
+                  </Field>
+                  <Field label="HSN or SAC code" optional error={fe.hsnCode}>
+                    {(f) => (
+                      <Input
+                        id={f.id}
+                        value={d.hsnCode}
+                        onChange={(e) => set('hsnCode', e.target.value.replace(/\D/g, '').slice(0, 8))}
+                        inputMode="numeric"
+                        maxLength={8}
+                        aria-invalid={f.invalid}
+                        aria-describedby={f.describedBy}
+                        className="num"
+                      />
+                    )}
+                  </Field>
+                </div>
+              </div>
+            </Section>
+
             <Section title="Photos" hint="Up to five. The first one is shown in the list." defaultOpen={d.images.length > 0}>
               {canEdit ? (
                 <ImageUploader value={d.images} onChange={(v) => set('images', v)} max={5} purpose="item" />
@@ -765,10 +1015,24 @@ export function ItemEditor({
 
             <Section
               title="Options"
-              hint="Choose one, like Small / Large or Half / Full. Each has its own price."
+              hint="Choose one, like Small / Large or 500 g / 1 kg. Each has its own price, and packs can have their own barcode."
               defaultOpen={d.variants.length > 0}
             >
-              <OptionsEditor value={d.variants} onChange={(v) => set('variants', v)} nameLabel="Option name" addLabel="Add option" max={20} />
+              <OptionsEditor
+                value={d.variants}
+                onChange={(v) => set('variants', v)}
+                nameLabel="Option name"
+                addLabel="Add option"
+                max={20}
+                withBarcode
+                onScan={canEdit ? (i) => setScanFor(i) : undefined}
+                errorAt={(i) => fe[`variants[${i}].barcode`]}
+              />
+              {variantClash && (
+                <p className="mt-2 text-sm font-medium text-danger" role="alert">
+                  {variantClash}
+                </p>
+              )}
             </Section>
 
             <Section title="Add-ons" hint="Extras customers can add, like extra cheese." defaultOpen={d.addOns.length > 0}>
@@ -995,6 +1259,18 @@ export function ItemEditor({
           )}
         </form>
       </Dialog>
+
+      {scanFor !== null && (
+        <ScannerDialog
+          title={scanFor === 'item' ? 'Scan the barcode' : `Scan the barcode of ${d.variants[scanFor]?.name || 'this option'}`}
+          onClose={() => {
+            setScanFor(null);
+            setScanError('');
+          }}
+          onScan={({ code }) => onScanned(code)}
+          status={scanError ? { tone: 'error', text: scanError } : null}
+        />
+      )}
 
       {item && (
         <ConfirmDialog

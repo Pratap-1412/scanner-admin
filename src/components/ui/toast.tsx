@@ -31,7 +31,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       <div role="alert" className="sr-only">
         {toasts.filter((t) => t.tone === 'error').at(-1)?.message}
       </div>
-      <div className="pointer-events-none fixed inset-x-0 bottom-20 z-50 flex flex-col items-center gap-2 px-4 md:bottom-6 md:items-end md:pr-6">
+      <div className="pointer-events-none fixed inset-x-0 bottom-20 z-50 flex print:hidden flex-col items-center gap-2 px-4 md:bottom-6 md:items-end md:pr-6">
         {toasts.map((t) => (
           <div
             key={t.id}

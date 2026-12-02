@@ -13,6 +13,7 @@ import { StatusPill, storeStatus } from '@/components/ui/status-pill';
 import { useToast } from '@/components/ui/toast';
 import { formatDate, qs, useResource, type AdminStore, type AdminUser, type Paged } from '@/lib/admin';
 import { api } from '@/lib/api';
+import { BUSINESS_TYPES } from '@/lib/business-types';
 import { Link, useRouter } from '@/lib/router';
 import { useDebouncedValue } from '@/lib/use-debounced';
 import { useSubmit } from '@/lib/use-submit';
@@ -143,17 +144,6 @@ function Stores() {
     </PageBody>
   );
 }
-
-const BUSINESS_TYPES: [string, string][] = [
-  ['kirana', 'Grocery / kirana'],
-  ['restaurant', 'Restaurant'],
-  ['cafe', 'Café'],
-  ['bakery', 'Bakery'],
-  ['clothing', 'Clothing'],
-  ['salon', 'Salon'],
-  ['services', 'Services'],
-  ['other', 'Something else'],
-];
 
 function CreateStoreDialog({ onClose }: { onClose: () => void }) {
   const router = useRouter();

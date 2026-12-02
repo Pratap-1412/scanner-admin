@@ -1,9 +1,10 @@
-import { Plus, Star } from 'lucide-react';
+import { Plus, ScanLine, Star } from 'lucide-react';
 import { useState } from 'react';
 import { LoadError, SearchBox } from '@/components/admin-ui';
+import { ScannerDialog, type ScanRead } from '@/components/scanner';
 import { useStoreWorkspace } from '@/components/store-context';
 import { Button } from '@/components/ui/button';
-import { ConfirmDialog } from '@/components/ui/dialog';
+import { ConfirmDialog, Dialog } from '@/components/ui/dialog';
 import { Select } from '@/components/ui/field';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Segmented } from '@/components/ui/segmented';
@@ -26,6 +27,9 @@ import {
   categoryOptions,
   errorText,
   plural,
+  suggestionName,
+  type ItemPrefill,
+  type ProductSuggestion,
   pluralWord,
   useDietaryMarks,
   type CategoryList,
@@ -35,6 +39,36 @@ import {
 type View = 'items' | 'categories' | 'transfer';
 type BulkAction = 'available' | 'unavailable' | 'show' | 'hide' | 'feature' | 'unfeature' | 'move' | 'delete';
 type ItemPage = { items: Item[]; nextCursor: string | null };
+
+/** One thing a scanned code matched in this store (GET /stores/:id/scan). */
+export type ScanMatch = {
+  source: 'catalogue' | 'inventory';
+  catalogueItemId: string | null;
+  inventoryItemId: string | null;
+  variantId: string | null;
+  variantName: string;
+  name: string;
+  kind: 'product' | 'service';
+  barcode: string;
+  sku: string;
+  unit: string;
+  unitLabel: string;
+  price: number;
+  mrp: number | null;
+  costPrice: number;
+  gstRate: number | null;
+  hsnCode: string;
+  stock: number | null;
+  isAvailable: boolean;
+  imageUrl: string;
+};
+export type ScanResult = {
+  code: string;
+  kind: 'gtin' | 'isbn' | 'code' | 'store_item' | 'url' | 'text';
+  valid: boolean;
+  matches: ScanMatch[];
+  suggestion: ProductSuggestion | null;
+};
 
 const PAGE_SIZE = 30;
 const capitalise = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -117,6 +151,11 @@ function ItemsView({
   const list = useResource<ItemPage>(`/stores/${storeId}/items${qs({ q, categoryId, status, dietary, cursor, limit: PAGE_SIZE })}`);
 
   const [editing, setEditing] = useState<Item | 'new' | null>(null);
+  const [prefill, setPrefill] = useState<ItemPrefill | null>(null);
+  const [finding, setFinding] = useState(false);
+  const [findBusy, setFindBusy] = useState(false);
+  const [findStatus, setFindStatus] = useState<{ tone: 'success' | 'error' | 'info'; text: string } | null>(null);
+  const [choices, setChoices] = useState<ScanMatch[] | null>(null);
   const [stockFor, setStockFor] = useState<Item | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [moveTo, setMoveTo] = useState('');
@@ -204,6 +243,78 @@ function ItemsView({
 
   const options = categoryOptions(cats?.categories ?? []);
 
+  function addNew(fill: ItemPrefill | null) {
+    setPrefill(fill);
+    setEditing('new');
+  }
+
+  async function openItem(id: string) {
+    const res = await api<{ item: Item }>(`/stores/${storeId}/items/${id}`);
+    setPrefill(null);
+    setEditing(res.item);
+  }
+
+  /** Scan → this store's item if it has one, else the add form filled in from what the code is. */
+  async function onFound(read: ScanRead) {
+    setFindBusy(true);
+    setFindStatus(null);
+    try {
+      const res = await api<ScanResult>(`/stores/${storeId}/scan${qs({ code: read.code, lookup: 'true' })}`);
+      if (res.kind === 'url' || res.kind === 'text') {
+        setFindStatus({
+          tone: 'error',
+          text: res.kind === 'url' ? 'That QR code is a web link, not a product.' : 'That isn’t a product code. Try again.',
+        });
+        return;
+      }
+      const inCatalogue = [...new Map(res.matches.filter((m) => m.catalogueItemId).map((m) => [m.catalogueItemId!, m])).values()];
+      if (inCatalogue.length === 1) {
+        await openItem(inCatalogue[0]!.catalogueItemId!);
+        setFinding(false);
+        return;
+      }
+      if (inCatalogue.length > 1) {
+        setChoices(inCatalogue);
+        setFinding(false);
+        return;
+      }
+      if (!canEdit) {
+        setFindStatus({ tone: 'error', text: `${res.code} isn’t in this store’s ${preset.catalogueLabel.toLowerCase()}.` });
+        return;
+      }
+      const stock = res.matches.find((m) => m.source === 'inventory');
+      const s = res.suggestion;
+      const barcode = /^[A-Za-z0-9\-_./]{3,60}$/.test(res.code) ? res.code : '';
+      if (stock) {
+        addNew({
+          draft: { name: stock.name.slice(0, 100), barcode, mrp: stock.mrp, basePrice: stock.price || null },
+          note: `This is in the store’s stock as “${stock.name}” but not in the ${preset.catalogueLabel.toLowerCase()} yet.`,
+        });
+      } else if (s) {
+        addNew({
+          draft: {
+            name: suggestionName(s),
+            barcode: s.barcode || barcode,
+            unitLabel: s.unitLabel.slice(0, 30),
+            mrp: s.mrp,
+            // Packaged goods usually sell at MRP; the admin can change it.
+            basePrice: s.mrp,
+            hsnCode: /^\d{4,8}$/.test(s.hsnCode) ? s.hsnCode : '',
+            gstRate: s.gstRate,
+          },
+          suggestion: s,
+        });
+      } else {
+        addNew({ draft: { barcode }, note: `Nothing is known about ${res.code} yet. Fill in the name and price.` });
+      }
+      setFinding(false);
+    } catch (err) {
+      setFindStatus({ tone: 'error', text: errorText(err, 'The lookup failed. Try again.') });
+    } finally {
+      setFindBusy(false);
+    }
+  }
+
   return (
     <section aria-labelledby="items-heading">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -213,11 +324,23 @@ function ItemsView({
           </h2>
           {totalCount !== null && <p className="text-[15px] text-ink-2">{plural(totalCount, label)} in this store</p>}
         </div>
-        {canEdit && (
-          <Button onClick={() => setEditing('new')} icon={<Plus size={18} strokeWidth={1.75} aria-hidden />}>
-            Add {label}
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="secondary"
+            onClick={() => {
+              setFindStatus(null);
+              setFinding(true);
+            }}
+            icon={<ScanLine size={18} strokeWidth={1.75} aria-hidden />}
+          >
+            {canEdit ? 'Scan to find or add' : 'Scan to find'}
           </Button>
-        )}
+          {canEdit && (
+            <Button onClick={() => addNew(null)} icon={<Plus size={18} strokeWidth={1.75} aria-hidden />}>
+              Add {label}
+            </Button>
+          )}
+        </div>
       </div>
 
       <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
@@ -402,6 +525,7 @@ function ItemsView({
                       {item.variants.length > 0 && ` · ${plural(item.variants.length, 'option')}`}
                       {item.addOns.length > 0 && ` · ${plural(item.addOns.length, 'add-on')}`}
                       {item.sku && ` · ${item.sku}`}
+                      {item.barcode && ` · ${item.barcode}`}
                     </p>
                     {(item.trackStock || item.isFeatured || item.visibility === 'hidden' || item.badges.length > 0) && (
                       <div className="mt-1 flex flex-wrap items-center gap-1.5">
@@ -518,8 +642,9 @@ function ItemsView({
 
       {editing && (
         <ItemEditor
-          key={editing === 'new' ? 'new' : editing.id}
+          key={editing === 'new' ? `new-${prefill?.draft.barcode ?? ''}` : editing.id}
           item={editing === 'new' ? null : editing}
+          prefill={editing === 'new' ? prefill : null}
           categories={cats?.categories ?? []}
           defaultCategoryId={categoryId && categoryId !== 'none' ? categoryId : ''}
           onClose={() => setEditing(null)}
@@ -536,6 +661,42 @@ function ItemsView({
             refresh();
           }}
         />
+      )}
+
+      {finding && (
+        <ScannerDialog
+          title={canEdit ? `Scan to find or add a ${label}` : `Scan to find a ${label}`}
+          hint={`Scan a pack or shelf label. If it’s already in the ${preset.catalogueLabel.toLowerCase()} it opens; if not, the add form is filled in for you.`}
+          onClose={() => setFinding(false)}
+          onScan={(read) => void onFound(read)}
+          busy={findBusy}
+          status={findStatus}
+        />
+      )}
+
+      {choices && (
+        <Dialog open onClose={() => setChoices(null)} title="This code is on more than one item">
+          <ul className="divide-y divide-line">
+            {choices.map((m) => (
+              <li key={m.catalogueItemId}>
+                <button
+                  type="button"
+                  className="flex w-full items-center justify-between gap-3 px-1 py-3 text-left hover:bg-paper"
+                  onClick={() => {
+                    setChoices(null);
+                    openItem(m.catalogueItemId!).catch((err: unknown) => toast({ tone: 'error', message: errorText(err) }));
+                  }}
+                >
+                  <span className="min-w-0">
+                    <span className="block truncate font-semibold">{m.name}</span>
+                    <span className="num block text-sm text-ink-2">{m.barcode || m.sku}</span>
+                  </span>
+                  <span className="num shrink-0 font-semibold">{formatMoney(m.price, store.currency)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Dialog>
       )}
 
       {stockFor && (

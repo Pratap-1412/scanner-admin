@@ -12,6 +12,7 @@ import { cn } from '@/lib/cn';
 import { Link } from '@/lib/router';
 import { WEB_URL } from '@/lib/site';
 import type { StorePermission } from '@/lib/types';
+import BillingTab from './billing';
 import CatalogueTab from './catalogue';
 import CustomersTab from './customers';
 import OrdersTab from './orders';
@@ -28,6 +29,7 @@ const TABS: Tab[] = [
   { key: 'settings', label: 'Overview', Component: SettingsTab, visible: () => true },
   { key: 'orders', label: 'Orders', Component: OrdersTab, visible: () => true },
   { key: 'catalogue', label: 'Catalogue', Component: CatalogueTab, visible: () => true },
+  { key: 'billing', label: 'Billing', Component: BillingTab, visible: (can) => can('billing.manage') || can('billing.reports') },
   { key: 'qrs', label: 'QR codes', Component: QrsTab, visible: () => true },
   { key: 'customers', label: 'Customers', Component: CustomersTab, visible: (can) => can('customers.view') },
   { key: 'promos', label: 'Promo codes', Component: PromosTab, visible: (can) => can('promos.manage') },
@@ -35,15 +37,15 @@ const TABS: Tab[] = [
   { key: 'team', label: 'Team', Component: TeamTab, visible: (can) => can('members.manage') },
 ];
 
-export default function StoreWorkspace({ storeId, tab }: { storeId: string; tab: string }) {
+export default function StoreWorkspace({ storeId, tab, sub = '' }: { storeId: string; tab: string; sub?: string }) {
   return (
     <RequirePermission perm="stores.view">
-      <Workspace storeId={storeId} tab={tab} />
+      <Workspace storeId={storeId} tab={tab} sub={sub} />
     </RequirePermission>
   );
 }
 
-function Workspace({ storeId, tab }: { storeId: string; tab: string }) {
+function Workspace({ storeId, tab, sub }: { storeId: string; tab: string; sub: string }) {
   const res = useResource<{ store: StoreData; permissions: StorePermission[]; preset: StorePreset }>(`/stores/${storeId}`);
 
   if (res.error) {
@@ -77,10 +79,10 @@ function Workspace({ storeId, tab }: { storeId: string; tab: string }) {
   const status = storeStatus[store.status] ?? { label: store.status, tone: 'neutral' as const };
 
   return (
-    <StoreContext.Provider value={{ storeId, store, preset, permissions, can, reload: res.reload }}>
-      <PageBody className="max-w-6xl">
+    <StoreContext.Provider value={{ storeId, store, preset, permissions, can, reload: res.reload, sub: current.key === tab ? sub : '' }}>
+      <PageBody className="max-w-6xl print:max-w-none print:p-0">
         <BackLink />
-        <div className="mt-3 flex flex-wrap items-end justify-between gap-4">
+        <div className="mt-3 flex flex-wrap items-end justify-between gap-4 print:hidden">
           <div className="min-w-0">
             <h1 className="display text-[32px] [overflow-wrap:anywhere] sm:text-[38px]">{store.name}</h1>
             <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-ink-2">
@@ -100,7 +102,7 @@ function Workspace({ storeId, tab }: { storeId: string; tab: string }) {
             </a>
           )}
         </div>
-        <nav aria-label="Store sections" className="mt-6 flex gap-1 overflow-x-auto border-b border-line [scrollbar-width:none]">
+        <nav aria-label="Store sections" className="mt-6 flex print:hidden gap-1 overflow-x-auto border-b border-line [scrollbar-width:none]">
           {tabs.map((t) => (
             <Link
               key={t.key}
@@ -115,7 +117,7 @@ function Workspace({ storeId, tab }: { storeId: string; tab: string }) {
             </Link>
           ))}
         </nav>
-        <div className="pt-6">
+        <div className="pt-6 print:pt-0">
           <current.Component key={current.key} />
         </div>
       </PageBody>
@@ -125,7 +127,7 @@ function Workspace({ storeId, tab }: { storeId: string; tab: string }) {
 
 function BackLink() {
   return (
-    <Link href="/stores" className="inline-flex items-center gap-1.5 text-[15px] font-medium text-ink-2 hover:text-ink">
+    <Link href="/stores" className="inline-flex items-center print:hidden gap-1.5 text-[15px] font-medium text-ink-2 hover:text-ink">
       <ArrowLeft size={16} strokeWidth={1.75} aria-hidden /> All stores
     </Link>
   );

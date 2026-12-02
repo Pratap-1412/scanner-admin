@@ -38,6 +38,8 @@ export type StoreCtx = {
   can: (perm: StorePermission) => boolean;
   /** Refetches the store, e.g. after settings or status change. */
   reload: () => void;
+  /** The page inside the open section, from `/stores/:id/:section/:sub` (billing: "new" or a bill id). */
+  sub: string;
 };
 
 export const StoreContext = createContext<StoreCtx | null>(null);

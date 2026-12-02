@@ -33,7 +33,9 @@ const TYPES = {
 
 const SECURITY = {
   'Content-Security-Policy':
-    "default-src 'self'; img-src 'self' data: blob: https://res.cloudinary.com; style-src 'self'; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+    "default-src 'self'; img-src 'self' data: blob: https:; style-src 'self'; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+  // The barcode scanner needs the camera on this origin; nothing else is allowed.
+  'Permissions-Policy': 'camera=(self), microphone=(), geolocation=(), payment=()',
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
   'Referrer-Policy': 'same-origin',
